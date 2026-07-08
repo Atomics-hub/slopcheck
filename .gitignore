@@ -1,0 +1,5 @@
+
+# never ship keys
+*.env
+.aiclip.env
+node_modules/

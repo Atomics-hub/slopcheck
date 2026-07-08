@@ -1,0 +1,934 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>slopcheck</title>
+  <style>
+    :root {
+      --ink: #0B0E14;
+      --panel: #111721;
+      --panel-2: #151C27;
+      --line: #263244;
+      --muted: #8EA0B8;
+      --text: #F3F8FF;
+      --cyan: #38BDF8;
+      --red: #FF4D4D;
+      --green: #35D07A;
+      --amber: #F8C14A;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      min-height: 100%;
+    }
+
+    body {
+      margin: 0;
+      color: var(--text);
+      background: var(--ink);
+      font-family: var(--sans);
+    }
+
+    button,
+    textarea {
+      font: inherit;
+    }
+
+    .shell {
+      width: min(1180px, calc(100vw - 32px));
+      margin: 0 auto;
+      padding: 36px 0 28px;
+    }
+
+    header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 24px;
+      padding-bottom: 22px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .brand {
+      min-width: 0;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(44px, 7vw, 88px);
+      line-height: 0.9;
+      font-weight: 950;
+      letter-spacing: 0;
+    }
+
+    .tagline {
+      margin: 12px 0 0;
+      max-width: 760px;
+      color: var(--muted);
+      font-size: clamp(16px, 2vw, 22px);
+      line-height: 1.35;
+    }
+
+    .signal {
+      flex: 0 0 auto;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(88px, 1fr));
+      gap: 8px;
+      min-width: min(360px, 100%);
+    }
+
+    .metric {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      padding: 12px;
+      min-height: 78px;
+    }
+
+    .metric strong {
+      display: block;
+      font-size: 26px;
+      line-height: 1;
+      font-family: var(--mono);
+    }
+
+    .metric span {
+      display: block;
+      margin-top: 8px;
+      color: var(--muted);
+      font-size: 12px;
+      text-transform: uppercase;
+    }
+
+    main {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(360px, 0.95fr);
+      gap: 18px;
+      padding-top: 18px;
+    }
+
+    .input-pane,
+    .results-pane {
+      min-width: 0;
+      border: 1px solid var(--line);
+      background: var(--panel);
+    }
+
+    .pane-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 14px 12px;
+      border-bottom: 1px solid var(--line);
+      background: var(--panel-2);
+    }
+
+    .pane-title {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 850;
+      text-transform: uppercase;
+      color: var(--cyan);
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: #0E141D;
+      color: var(--text);
+      min-height: 38px;
+      padding: 0 13px;
+      border-radius: 6px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+    }
+
+    .btn:hover {
+      border-color: var(--cyan);
+      color: var(--cyan);
+    }
+
+    .btn.primary {
+      border-color: var(--cyan);
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--cyan);
+    }
+
+    textarea {
+      display: block;
+      width: 100%;
+      min-height: 560px;
+      resize: vertical;
+      border: 0;
+      outline: 0;
+      padding: 16px;
+      color: #E7F0FC;
+      background: transparent;
+      font-family: var(--mono);
+      font-size: 14px;
+      line-height: 1.55;
+      tab-size: 2;
+    }
+
+    textarea::placeholder {
+      color: #58677A;
+    }
+
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      padding: 12px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .summary-box {
+      min-width: 0;
+      background: #0E141D;
+      border: 1px solid var(--line);
+      padding: 10px;
+    }
+
+    .summary-box b {
+      display: block;
+      font-family: var(--mono);
+      font-size: 24px;
+      line-height: 1;
+    }
+
+    .summary-box small {
+      display: block;
+      margin-top: 7px;
+      color: var(--muted);
+      text-transform: uppercase;
+      font-size: 11px;
+    }
+
+    .rows {
+      padding: 12px;
+      display: grid;
+      gap: 8px;
+      max-height: 596px;
+      overflow: auto;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 34px minmax(0, 1fr);
+      gap: 10px;
+      align-items: start;
+      border: 1px solid var(--line);
+      background: #0E141D;
+      padding: 10px;
+    }
+
+    .row.real {
+      border-color: rgba(53, 208, 122, 0.42);
+    }
+
+    .row.phantom {
+      border-color: rgba(255, 77, 77, 0.58);
+    }
+
+    .row.unknown {
+      border-color: rgba(248, 193, 74, 0.5);
+    }
+
+    .icon {
+      width: 34px;
+      height: 34px;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-weight: 900;
+    }
+
+    .real .icon {
+      color: var(--green);
+      border-color: rgba(53, 208, 122, 0.45);
+      background: rgba(53, 208, 122, 0.09);
+    }
+
+    .phantom .icon {
+      color: var(--red);
+      border-color: rgba(255, 77, 77, 0.55);
+      background: rgba(255, 77, 77, 0.1);
+    }
+
+    .checking .icon {
+      color: var(--cyan);
+      border-color: rgba(56, 189, 248, 0.45);
+      background: rgba(56, 189, 248, 0.08);
+    }
+
+    .unknown .icon {
+      color: var(--amber);
+      border-color: rgba(248, 193, 74, 0.5);
+      background: rgba(248, 193, 74, 0.08);
+    }
+
+    .row-main {
+      min-width: 0;
+    }
+
+    .row-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .name {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 15px;
+      font-weight: 800;
+    }
+
+    .badge {
+      flex: 0 0 auto;
+      border: 1px solid var(--line);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 4px 8px;
+      font-family: var(--mono);
+      font-size: 11px;
+      text-transform: uppercase;
+    }
+
+    .real .badge {
+      color: var(--green);
+      border-color: rgba(53, 208, 122, 0.45);
+    }
+
+    .phantom .badge {
+      color: var(--red);
+      border-color: rgba(255, 77, 77, 0.55);
+    }
+
+    .unknown .badge {
+      color: var(--amber);
+      border-color: rgba(248, 193, 74, 0.48);
+    }
+
+    .why {
+      margin-top: 8px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.35;
+    }
+
+    .source {
+      margin-top: 8px;
+      color: #62738A;
+      font-family: var(--mono);
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+
+    .empty {
+      min-height: 280px;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      color: var(--muted);
+      border: 1px dashed var(--line);
+      text-align: center;
+      line-height: 1.5;
+    }
+
+    .status {
+      color: var(--muted);
+      font-size: 12px;
+      font-family: var(--mono);
+    }
+
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      gap: 18px;
+      margin-top: 14px;
+      color: #64758C;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    @media (max-width: 900px) {
+      header,
+      main,
+      .footer {
+        grid-template-columns: 1fr;
+        display: grid;
+      }
+
+      .signal {
+        width: 100%;
+      }
+
+      textarea {
+        min-height: 360px;
+      }
+
+      .rows {
+        max-height: none;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .shell {
+        width: min(100vw - 20px, 1180px);
+        padding-top: 22px;
+      }
+
+      .pane-head,
+      .row-top {
+        align-items: stretch;
+        flex-direction: column;
+      }
+
+      .actions {
+        justify-content: stretch;
+      }
+
+      .btn {
+        flex: 1 1 auto;
+      }
+
+      .summary,
+      .signal {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <div class="brand">
+        <h1>slopcheck</h1>
+        <p class="tagline">does the package/domain your AI just recommended actually exist?</p>
+      </div>
+      <div class="signal" aria-label="current result summary">
+        <div class="metric"><strong id="heroTotal">0</strong><span>found</span></div>
+        <div class="metric"><strong id="heroReal">0</strong><span>real</span></div>
+        <div class="metric"><strong id="heroPhantom">0</strong><span>phantom</span></div>
+      </div>
+    </header>
+
+    <main>
+      <section class="input-pane" aria-label="input">
+        <div class="pane-head">
+          <h2 class="pane-title">Paste AI output</h2>
+          <div class="actions">
+            <button class="btn" id="loadExample" type="button">Load example</button>
+            <button class="btn" id="clearInput" type="button">Clear</button>
+            <button class="btn primary" id="runCheck" type="button">Check now</button>
+          </div>
+        </div>
+        <textarea id="input" spellcheck="false" placeholder="Paste code, install commands, package.json, requirements.txt, URLs, or a chat answer..."></textarea>
+      </section>
+
+      <section class="results-pane" aria-label="results">
+        <div class="pane-head">
+          <h2 class="pane-title">Live verdicts</h2>
+          <span class="status" id="status">idle</span>
+        </div>
+        <div class="summary">
+          <div class="summary-box"><b id="sumTotal">0</b><small>Total</small></div>
+          <div class="summary-box"><b id="sumPackages">0</b><small>Packages</small></div>
+          <div class="summary-box"><b id="sumDomains">0</b><small>Domains</small></div>
+          <div class="summary-box"><b id="sumPhantom">0</b><small>Phantom</small></div>
+        </div>
+        <div class="rows" id="rows">
+          <div class="empty">Paste AI-generated output or load the demo.</div>
+        </div>
+      </section>
+    </main>
+
+    <div class="footer">
+      <span>Checks npm, PyPI, and Google DNS-over-HTTPS directly from this page.</span>
+      <span>Defensive existence checks only. Internet required.</span>
+    </div>
+  </div>
+
+  <script>
+    const EXAMPLE_TEXT = `AI answer:
+
+Install the stack:
+  npm install react express lodash super-auth-toolkit
+  yarn add fast-json-secure
+  pip install requests ml-trust-guard
+
+package.json:
+{
+  "dependencies": {
+    "react": "^19.0.0",
+    "express": "^5.1.0",
+    "lodash": "^4.17.21",
+    "fast-json-secure": "^1.4.0"
+  }
+}
+
+requirements.txt:
+requests==2.32.3
+ml-trust-guard==0.9.0
+
+Code:
+import React from "react";
+const express = require("express");
+const auth = require("super-auth-toolkit");
+from requests import Session
+
+Docs:
+https://react.dev/learn
+https://docs.python.org/3/
+https://postal-marketplace-secure.com/login`;
+
+    const input = document.getElementById("input");
+    const rows = document.getElementById("rows");
+    const statusEl = document.getElementById("status");
+    const heroTotal = document.getElementById("heroTotal");
+    const heroReal = document.getElementById("heroReal");
+    const heroPhantom = document.getElementById("heroPhantom");
+    const sumTotal = document.getElementById("sumTotal");
+    const sumPackages = document.getElementById("sumPackages");
+    const sumDomains = document.getElementById("sumDomains");
+    const sumPhantom = document.getElementById("sumPhantom");
+
+    const NODE_BUILTINS = new Set([
+      "assert", "async_hooks", "buffer", "child_process", "cluster", "console", "constants", "crypto",
+      "dgram", "diagnostics_channel", "dns", "domain", "events", "fs", "http", "http2", "https",
+      "inspector", "module", "net", "os", "path", "perf_hooks", "process", "punycode", "querystring",
+      "readline", "repl", "stream", "string_decoder", "sys", "timers", "tls", "tty", "url", "util",
+      "v8", "vm", "worker_threads", "zlib"
+    ]);
+
+    const PY_STDLIB = new Set([
+      "abc", "argparse", "array", "asyncio", "base64", "binascii", "bisect", "calendar", "collections",
+      "concurrent", "contextlib", "copy", "csv", "ctypes", "dataclasses", "datetime", "decimal", "email",
+      "enum", "errno", "functools", "glob", "gzip", "hashlib", "heapq", "hmac", "html", "http", "importlib",
+      "inspect", "io", "ipaddress", "itertools", "json", "logging", "math", "multiprocessing", "operator",
+      "os", "pathlib", "pickle", "platform", "queue", "random", "re", "secrets", "shlex", "shutil", "signal",
+      "socket", "sqlite3", "ssl", "statistics", "string", "subprocess", "sys", "tempfile", "threading",
+      "time", "traceback", "typing", "unittest", "urllib", "uuid", "venv", "warnings", "xml", "zipfile"
+    ]);
+
+    const CODE_EXTENSIONS = new Set([
+      "c", "cc", "conf", "cpp", "css", "env", "go", "h", "html", "ini", "java", "js", "json", "jsx",
+      "lock", "log", "md", "mjs", "py", "rb", "rs", "sh", "toml", "ts", "tsx", "txt", "xml", "yaml", "yml"
+    ]);
+
+    const JSON_METADATA_KEYS = new Set([
+      "author", "bin", "browser", "bugs", "description", "devDependencies", "dependencies", "engines",
+      "exports", "files", "homepage", "keywords", "license", "main", "module", "name", "optionalDependencies",
+      "peerDependencies", "private", "repository", "scripts", "type", "types", "version"
+    ]);
+
+    const FLAGS_WITH_VALUE = new Set([
+      "-r", "--requirement", "-c", "--constraint", "--index-url", "--extra-index-url", "--find-links",
+      "--trusted-host", "--proxy", "--python", "--registry", "--cache", "--prefix", "--target", "--global-style"
+    ]);
+
+    let debounceTimer = 0;
+    let runToken = 0;
+
+    document.getElementById("loadExample").addEventListener("click", () => {
+      input.value = EXAMPLE_TEXT;
+      runCheck();
+      input.focus();
+    });
+
+    document.getElementById("clearInput").addEventListener("click", () => {
+      input.value = "";
+      runToken++;
+      render([]);
+      statusEl.textContent = "idle";
+      input.focus();
+    });
+
+    document.getElementById("runCheck").addEventListener("click", () => runCheck());
+
+    input.addEventListener("input", () => {
+      window.clearTimeout(debounceTimer);
+      statusEl.textContent = input.value.trim() ? "waiting" : "idle";
+      debounceTimer = window.setTimeout(runCheck, 520);
+    });
+
+    function extractItems(text) {
+      const packages = new Map();
+      const domains = new Map();
+      const lines = text.split(/\r?\n/);
+
+      extractInstallCommands(text, packages);
+      extractJsImports(text, packages);
+      extractPythonImports(lines, packages);
+      extractPackageJsonLines(lines, packages);
+      extractRequirementsLines(lines, packages);
+      extractDomains(text, domains);
+
+      return [...packages.values(), ...domains.values()];
+    }
+
+    function extractInstallCommands(text, packages) {
+      const npmRe = /(?:^|[;&|]\s*)\s*(?:[$>]\s*)?(?:(?:npm|pnpm)\s+(?:install|i|add)|yarn\s+add|bun\s+add)\s+([^\n;&|]+)/gim;
+      const pipRe = /(?:^|[;&|]\s*)\s*(?:[$>]\s*)?(?:(?:python3?|py)\s+-m\s+pip|pip3?|uv\s+pip)\s+install\s+([^\n;&|]+)/gim;
+      let match;
+
+      while ((match = npmRe.exec(text))) {
+        for (const token of commandTokens(match[1])) {
+          addPackage(packages, "npm", normalizeNpmInstall(token), "install command", token);
+        }
+      }
+
+      while ((match = pipRe.exec(text))) {
+        for (const token of commandTokens(match[1])) {
+          addPackage(packages, "pypi", normalizePypiSpec(token), "install command", token);
+        }
+      }
+    }
+
+    function extractJsImports(text, packages) {
+      const importRe = /\bimport\s+(?:[^'";\n]*?\s+from\s+)?["']([^"']+)["']/g;
+      const dynamicImportRe = /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
+      const requireRe = /\brequire\s*\(\s*["']([^"']+)["']\s*\)/g;
+      let match;
+
+      while ((match = importRe.exec(text))) {
+        addPackage(packages, "npm", normalizeNpmImport(match[1]), "import", match[1]);
+      }
+      while ((match = dynamicImportRe.exec(text))) {
+        addPackage(packages, "npm", normalizeNpmImport(match[1]), "import()", match[1]);
+      }
+      while ((match = requireRe.exec(text))) {
+        addPackage(packages, "npm", normalizeNpmImport(match[1]), "require()", match[1]);
+      }
+    }
+
+    function extractPythonImports(lines, packages) {
+      for (const original of lines) {
+        const line = stripInlineComment(original).trim();
+        if (!line || line.startsWith(".")) continue;
+
+        let match = line.match(/^import\s+(.+)$/);
+        if (match) {
+          for (const part of match[1].split(",")) {
+            const name = part.trim().split(/\s+as\s+/i)[0].split(".")[0];
+            addPackage(packages, "pypi", normalizePythonImport(name), "python import", part.trim());
+          }
+          continue;
+        }
+
+        match = line.match(/^from\s+([A-Za-z_][A-Za-z0-9_.]*)\s+import\b/);
+        if (match) {
+          addPackage(packages, "pypi", normalizePythonImport(match[1].split(".")[0]), "python from-import", match[1]);
+        }
+      }
+    }
+
+    function extractPackageJsonLines(lines, packages) {
+      const depRe = /^[\s,]*["']([^"']+)["']\s*:\s*["']((?:[\^~<>=]*\d)|latest|next|beta|alpha|workspace:|npm:|file:|\*)[^"']*["']/i;
+      for (const line of lines) {
+        const match = line.match(depRe);
+        if (!match) continue;
+        const key = match[1].trim();
+        if (JSON_METADATA_KEYS.has(key)) continue;
+        addPackage(packages, "npm", normalizeNpmInstall(key), "package.json", line.trim());
+      }
+    }
+
+    function extractRequirementsLines(lines, packages) {
+      const reqRe = /^\s*([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]+\])?\s*(?:===|==|~=|!=|<=|>=|<|>|=|$)/;
+      for (const original of lines) {
+        const line = stripInlineComment(original).trim();
+        if (!line || line.startsWith("-") || line.includes("{") || line.includes(":")) continue;
+        const match = line.match(reqRe);
+        if (!match) continue;
+        const packagePart = normalizePypiSpec(line);
+        if (!packagePart) continue;
+        const hasVersionSignal = /(?:===|==|~=|!=|<=|>=|<|>|=)/.test(line) || line === match[1];
+        if (hasVersionSignal) addPackage(packages, "pypi", packagePart, "requirements.txt", original.trim());
+      }
+    }
+
+    function extractDomains(text, domains) {
+      const urlRe = /https?:\/\/[^\s<>"'`)\]}]+/gi;
+      let match;
+      while ((match = urlRe.exec(text))) {
+        const raw = trimTrailingPunctuation(match[0]);
+        try {
+          const parsed = new URL(raw);
+          addDomain(domains, parsed.hostname, "URL", raw);
+        } catch (_) {
+          // Ignore malformed URLs.
+        }
+      }
+
+      const domainRe = /(^|[^@\w-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63})(?![\w-])/gi;
+      while ((match = domainRe.exec(text))) {
+        addDomain(domains, match[2], "bare domain", match[2]);
+      }
+    }
+
+    function commandTokens(argString) {
+      const rawTokens = argString.match(/"[^"]+"|'[^']+'|`[^`]+`|[^\s]+/g) || [];
+      const tokens = [];
+      for (let i = 0; i < rawTokens.length; i++) {
+        let token = stripQuotes(rawTokens[i]);
+        if (!token || token === "\\" || token === "--") continue;
+        if (token.startsWith("-")) {
+          const flag = token.split("=")[0];
+          if (FLAGS_WITH_VALUE.has(flag) && !token.includes("=")) i++;
+          continue;
+        }
+        tokens.push(token);
+      }
+      return tokens;
+    }
+
+    function addPackage(map, ecosystem, name, source, raw) {
+      if (!name) return;
+      const normalized = ecosystem === "npm" ? normalizeNpmInstall(name) : normalizePypiSpec(name);
+      if (!normalized) return;
+      if (ecosystem === "npm" && NODE_BUILTINS.has(normalized.replace(/^node:/, ""))) return;
+      if (ecosystem === "pypi" && PY_STDLIB.has(normalized.split(/[._-]/)[0].toLowerCase())) return;
+
+      const key = `package:${ecosystem}:${normalized.toLowerCase()}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          id: key,
+          type: "package",
+          ecosystem,
+          name: normalized,
+          source,
+          raw
+        });
+      }
+    }
+
+    function addDomain(map, domain, source, raw) {
+      let normalized = String(domain || "").toLowerCase().replace(/\.$/, "");
+      if (!normalized || normalized === "localhost" || normalized.includes("..")) return;
+      if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(normalized)) return;
+      const labels = normalized.split(".");
+      if (labels.some((part) => !part || part.startsWith("-") || part.endsWith("-"))) return;
+      const tld = labels[labels.length - 1];
+      if (labels.length === 2 && CODE_EXTENSIONS.has(tld)) return;
+
+      const key = `domain:${normalized}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          id: key,
+          type: "domain",
+          name: normalized,
+          source,
+          raw
+        });
+      }
+    }
+
+    function normalizeNpmImport(spec) {
+      let clean = stripQuotes(spec).trim();
+      if (!clean || clean.startsWith(".") || clean.startsWith("/") || clean.startsWith("#")) return null;
+      if (clean.startsWith("node:")) return null;
+      if (/^[a-z][a-z0-9+.-]*:/i.test(clean)) return null;
+
+      if (clean.startsWith("@")) {
+        const parts = clean.split("/");
+        if (parts.length < 2) return null;
+        return normalizeNpmInstall(`${parts[0]}/${parts[1]}`);
+      }
+
+      return normalizeNpmInstall(clean.split("/")[0]);
+    }
+
+    function normalizeNpmInstall(spec) {
+      let clean = stripQuotes(spec).trim();
+      clean = trimTrailingPunctuation(clean);
+      clean = clean.replace(/^npm:/, "");
+      if (!clean || /^[a-z][a-z0-9+.-]*:/i.test(clean)) return null;
+      if (/^(github|gitlab|bitbucket):/i.test(clean)) return null;
+
+      if (clean.startsWith("@")) {
+        const match = clean.match(/^(@[a-z0-9._~-]+\/[a-z0-9._~-]+)(?:@.*)?$/i);
+        return match ? match[1].toLowerCase() : null;
+      }
+
+      if (clean.includes("/")) return null;
+      const match = clean.match(/^([a-z0-9._~-]+)(?:@.*)?$/i);
+      if (!match) return null;
+      const name = match[1].toLowerCase();
+      return NODE_BUILTINS.has(name) ? null : name;
+    }
+
+    function normalizePythonImport(name) {
+      const clean = String(name || "").trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(clean)) return null;
+      return PY_STDLIB.has(clean.toLowerCase()) ? null : clean;
+    }
+
+    function normalizePypiSpec(spec) {
+      let clean = stripQuotes(spec).trim();
+      clean = trimTrailingPunctuation(clean);
+      if (!clean || /^[a-z][a-z0-9+.-]*:/i.test(clean)) return null;
+      clean = clean.split(/\s+@\s+/)[0];
+      clean = clean.split(/===|==|~=|!=|<=|>=|<|>|=/)[0];
+      clean = clean.replace(/\[.*?\]/, "").trim();
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(clean)) return null;
+      return clean;
+    }
+
+    function stripInlineComment(line) {
+      const hash = line.indexOf("#");
+      return hash === -1 ? line : line.slice(0, hash);
+    }
+
+    function stripQuotes(value) {
+      return String(value || "").trim().replace(/^["'`]+|["'`]+$/g, "");
+    }
+
+    function trimTrailingPunctuation(value) {
+      return String(value || "").replace(/[),.;:!?]+$/g, "");
+    }
+
+    async function runCheck() {
+      const text = input.value;
+      const token = ++runToken;
+      const items = extractItems(text);
+      render(items.map((item) => ({ ...item, status: "checking", why: "checking live endpoint" })));
+
+      if (!text.trim()) {
+        statusEl.textContent = "idle";
+        return;
+      }
+      if (!items.length) {
+        statusEl.textContent = "no targets";
+        return;
+      }
+
+      statusEl.textContent = "checking";
+      const startedAt = performance.now();
+      const checked = await Promise.all(items.map(checkItem));
+      if (token !== runToken) return;
+      render(checked);
+      const elapsed = Math.max(1, Math.round(performance.now() - startedAt));
+      statusEl.textContent = `done ${elapsed}ms`;
+    }
+
+    async function checkItem(item) {
+      try {
+        if (item.type === "domain") return await checkDomain(item);
+        return item.ecosystem === "npm" ? await checkNpm(item) : await checkPypi(item);
+      } catch (error) {
+        return {
+          ...item,
+          status: "unknown",
+          why: `request failed: ${error.message || error}`
+        };
+      }
+    }
+
+    async function checkNpm(item) {
+      const res = await fetch(`https://registry.npmjs.org/${encodeURIComponent(item.name)}`, { cache: "no-store" });
+      if (res.status === 200) return { ...item, status: "real", why: "npm registry returned 200" };
+      if (res.status === 404) return { ...item, status: "phantom", why: "npm registry returned 404; this package name does not exist there" };
+      return { ...item, status: "unknown", why: `npm registry returned HTTP ${res.status}` };
+    }
+
+    async function checkPypi(item) {
+      const res = await fetch(`https://pypi.org/pypi/${encodeURIComponent(item.name)}/json`, { cache: "no-store" });
+      if (res.status === 200) return { ...item, status: "real", why: "PyPI returned 200" };
+      if (res.status === 404) return { ...item, status: "phantom", why: "PyPI returned 404; this package name does not exist there" };
+      return { ...item, status: "unknown", why: `PyPI returned HTTP ${res.status}` };
+    }
+
+    async function checkDomain(item) {
+      const res = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(item.name)}&type=A`, { cache: "no-store" });
+      if (!res.ok) return { ...item, status: "unknown", why: `Google DNS returned HTTP ${res.status}` };
+      const data = await res.json();
+      const hasAnswer = Array.isArray(data.Answer) && data.Answer.length > 0;
+      if (hasAnswer) return { ...item, status: "real", why: "Google DNS-over-HTTPS returned an A answer" };
+      return { ...item, status: "phantom", why: "DNS A lookup returned NXDOMAIN or no Answer" };
+    }
+
+    function render(results) {
+      const total = results.length;
+      const real = results.filter((item) => item.status === "real").length;
+      const phantom = results.filter((item) => item.status === "phantom").length;
+      const packages = results.filter((item) => item.type === "package").length;
+      const domains = results.filter((item) => item.type === "domain").length;
+
+      heroTotal.textContent = total;
+      heroReal.textContent = real;
+      heroPhantom.textContent = phantom;
+      sumTotal.textContent = total;
+      sumPackages.textContent = packages;
+      sumDomains.textContent = domains;
+      sumPhantom.textContent = phantom;
+
+      if (!total) {
+        rows.innerHTML = '<div class="empty">Paste AI-generated output or load the demo.</div>';
+        return;
+      }
+
+      rows.innerHTML = results.map(renderRow).join("");
+    }
+
+    function renderRow(item) {
+      const status = item.status || "checking";
+      const icon = status === "real" ? "✓" : status === "phantom" ? "!" : status === "unknown" ? "?" : "...";
+      const label = status === "real"
+        ? "REAL"
+        : status === "phantom"
+          ? "PHANTOM — squattable"
+          : status === "unknown"
+            ? "UNKNOWN"
+            : "CHECKING";
+      const kind = item.type === "package" ? `${item.ecosystem} package` : "domain";
+      return `
+        <div class="row ${escapeHtml(status)}">
+          <div class="icon" aria-hidden="true">${escapeHtml(icon)}</div>
+          <div class="row-main">
+            <div class="row-top">
+              <div class="name">${escapeHtml(item.name)}</div>
+              <div class="badge">${escapeHtml(label)}</div>
+            </div>
+            <div class="why">${escapeHtml(item.why || "")}</div>
+            <div class="source">${escapeHtml(kind)} · ${escapeHtml(item.source || "")}${item.raw ? ` · ${escapeHtml(item.raw)}` : ""}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function escapeHtml(value) {
+      return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    render([]);
+  </script>
+</body>
+</html>
