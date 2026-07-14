@@ -1,6 +1,6 @@
 # slopcheck
 
-`slopcheck` asks one defensive question: does the package or domain your AI assistant just recommended actually exist?
+`slopcheck` asks two defensive questions: does the package or domain your AI assistant recommended exist, and how recently did it first appear?
 
 Paste AI-generated code, install commands, dependency files, URLs, or chat answers into the browser UI, or run the Node CLI against a text file. `slopcheck` extracts npm packages, PyPI packages, and domains, then checks live public endpoints before you install or trust them.
 
@@ -18,13 +18,15 @@ This tool is defensive awareness only. It does not register names, enumerate tar
 
 - npm package names against `https://registry.npmjs.org`
 - PyPI package names against `https://pypi.org/pypi`
-- Domains with Google DNS-over-HTTPS A-record lookups
+- Domain registration against the authoritative registry selected from IANA's RDAP bootstrap data
+- Domain creation date from RDAP, with a visible warning for registrations under 30 days old
+- npm and PyPI first-publish dates when the registries expose them
 - URLs and bare domains in pasted text
 - Common JavaScript and Python imports
 - `npm`, `pnpm`, `yarn`, `bun`, `pip`, and `uv pip` install commands
 - `package.json` dependency-style lines and `requirements.txt` style lines
 
-Green means the registry or DNS lookup found it. Red means it does not currently exist at that endpoint. Treat red results as "verify before installing or clicking," not as proof of malice.
+Results deliberately do **not** use green or call anything safe. `PUBLISHED` and `REGISTERED` mean only that the name exists. `NEWLY REGISTERED` means the RDAP creation date is under 30 days old. `NOT FOUND` means the registry or authoritative RDAP service could not find the name. Age and existence are risk signals, not proof that a package or site is benign or malicious.
 
 ## Use the browser UI
 
@@ -50,14 +52,14 @@ Example output:
 
 ```text
 slopcheck: 8 found (5 packages, 3 domains)
-5 real  3 phantom  0 unknown
+5 registered/published  3 not found  0 unknown
 ```
 
 Live checks need internet access. Network failures or non-200/non-404 registry responses are reported as `UNKNOWN`.
 
 ## Limits
 
-Package-name extraction is intentionally conservative and can still produce false positives. Python import names often differ from PyPI distribution names, and DNS A-record checks are not the same as a full domain-registration check. Use `slopcheck` as a fast tripwire, then verify important findings manually.
+Package-name extraction is intentionally conservative and can still produce false positives. Python import names often differ from PyPI distribution names. RDAP creation dates can be absent, and an old registration can still be malicious. Use `slopcheck` as a fast tripwire, then verify reputation, ownership, code, and important findings manually.
 
 ## Sources
 

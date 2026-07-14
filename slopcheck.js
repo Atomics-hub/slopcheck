@@ -80,10 +80,12 @@ const colorCodes = {
   reset: "\x1b[0m"
 };
 
-main().catch((error) => {
-  console.error(`slopcheck: ${error.message || error}`);
-  process.exitCode = 2;
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(`slopcheck: ${error.message || error}`);
+    process.exitCode = 2;
+  });
+}
 
 async function main() {
   const arg = process.argv[2];
@@ -373,25 +375,153 @@ async function checkItem(item) {
 
 async function checkNpm(item) {
   const res = await request(`https://registry.npmjs.org/${encodeURIComponent(item.name)}`);
-  if (res.status === 200) return { ...item, status: "real", why: "npm registry returned 200" };
+  if (res.status === 200) {
+    const data = safeJson(res.body);
+    const created = data && data.time && data.time.created;
+    return {
+      ...item,
+      status: "published",
+      why: created
+        ? `Published on npm ${formatAge(created)}. Registry presence and age do not establish safety.`
+        : "Published on npm. Registry presence does not establish safety."
+    };
+  }
   if (res.status === 404) return { ...item, status: "phantom", why: "npm registry returned 404; this package name does not exist there" };
   return { ...item, status: "unknown", why: `npm registry returned HTTP ${res.status}` };
 }
 
 async function checkPypi(item) {
   const res = await request(`https://pypi.org/pypi/${encodeURIComponent(item.name)}/json`);
-  if (res.status === 200) return { ...item, status: "real", why: "PyPI returned 200" };
+  if (res.status === 200) {
+    const data = safeJson(res.body);
+    const created = earliestPypiRelease(data);
+    return {
+      ...item,
+      status: "published",
+      why: created
+        ? `Published on PyPI ${formatAge(created)}. Registry presence and age do not establish safety.`
+        : "Published on PyPI. Registry presence does not establish safety."
+    };
+  }
   if (res.status === 404) return { ...item, status: "phantom", why: "PyPI returned 404; this package name does not exist there" };
   return { ...item, status: "unknown", why: `PyPI returned HTTP ${res.status}` };
 }
 
 async function checkDomain(item) {
-  const res = await request(`https://dns.google/resolve?name=${encodeURIComponent(item.name)}&type=A`);
-  if (res.status < 200 || res.status >= 300) return { ...item, status: "unknown", why: `Google DNS returned HTTP ${res.status}` };
-  const data = JSON.parse(res.body);
-  const hasAnswer = Array.isArray(data.Answer) && data.Answer.length > 0;
-  if (hasAnswer) return { ...item, status: "real", why: "Google DNS-over-HTTPS returned an A answer" };
-  return { ...item, status: "phantom", why: "DNS A lookup returned NXDOMAIN or no Answer" };
+  const bootstrap = await request("https://data.iana.org/rdap/dns.json");
+  if (bootstrap.status !== 200) {
+    return { ...item, status: "unknown", why: `IANA RDAP bootstrap returned HTTP ${bootstrap.status}` };
+  }
+
+  const baseUrl = rdapBaseUrl(safeJson(bootstrap.body), item.name);
+  if (!baseUrl) {
+    return { ...item, status: "unknown", why: "No authoritative RDAP service was listed for this domain's TLD" };
+  }
+
+  let finalNotFound = false;
+  for (const candidate of domainCandidates(item.name)) {
+    const res = await request(`${baseUrl.replace(/\/$/, "")}/domain/${encodeURIComponent(candidate)}`);
+    if (res.status === 200) {
+      const data = safeJson(res.body);
+      const registeredAt = registrationDate(data);
+      const ageDays = ageInDays(registeredAt);
+      const recentlyRegistered = ageDays !== null && ageDays < 30;
+      return {
+        ...item,
+        status: recentlyRegistered ? "new" : "registered",
+        registeredDomain: candidate,
+        registeredAt,
+        ageDays,
+        why: domainRegistrationMessage(candidate, registeredAt, recentlyRegistered)
+      };
+    }
+    if (res.status === 400 || res.status === 404) {
+      finalNotFound = true;
+      continue;
+    }
+    return { ...item, status: "unknown", why: `RDAP returned HTTP ${res.status} for ${candidate}` };
+  }
+
+  return finalNotFound
+    ? { ...item, status: "phantom", why: "RDAP found no registered domain for this hostname; verify before visiting" }
+    : { ...item, status: "unknown", why: "RDAP could not determine registration" };
+}
+
+function safeJson(body) {
+  try {
+    return JSON.parse(body);
+  } catch (_) {
+    return null;
+  }
+}
+
+function earliestPypiRelease(data) {
+  if (!data || !data.releases || typeof data.releases !== "object") return null;
+  const dates = Object.values(data.releases)
+    .flat()
+    .map((file) => file && (file.upload_time_iso_8601 || file.upload_time))
+    .filter(Boolean)
+    .map((value) => new Date(value))
+    .filter((date) => Number.isFinite(date.getTime()))
+    .sort((a, b) => a - b);
+  return dates.length ? dates[0].toISOString() : null;
+}
+
+function rdapBaseUrl(bootstrap, domain) {
+  if (!bootstrap || !Array.isArray(bootstrap.services)) return null;
+  const tld = String(domain || "").toLowerCase().split(".").pop();
+  for (const service of bootstrap.services) {
+    const tlds = Array.isArray(service[0]) ? service[0].map((value) => String(value).toLowerCase()) : [];
+    const urls = Array.isArray(service[1]) ? service[1] : [];
+    if (tlds.includes(tld) && urls.length) return urls[0];
+  }
+  return null;
+}
+
+function domainCandidates(domain) {
+  const labels = String(domain || "").toLowerCase().split(".").filter(Boolean);
+  const candidates = [];
+  for (let index = 0; index <= labels.length - 2; index++) {
+    candidates.push(labels.slice(index).join("."));
+  }
+  return candidates;
+}
+
+function registrationDate(data) {
+  if (!data || !Array.isArray(data.events)) return null;
+  const event = data.events.find((entry) => entry && entry.eventAction === "registration" && entry.eventDate);
+  return event ? event.eventDate : null;
+}
+
+function ageInDays(value, now = Date.now()) {
+  if (!value) return null;
+  const then = new Date(value).getTime();
+  if (!Number.isFinite(then)) return null;
+  return Math.max(0, Math.floor((now - then) / 86400000));
+}
+
+function formatAge(value) {
+  const ageDays = ageInDays(value);
+  const date = new Date(value);
+  if (ageDays === null || !Number.isFinite(date.getTime())) return "(first-publish date unavailable)";
+  return `${date.toISOString().slice(0, 10)} (${humanAge(ageDays)} ago)`;
+}
+
+function humanAge(days) {
+  if (days < 1) return "less than a day";
+  if (days < 60) return `${days} day${days === 1 ? "" : "s"}`;
+  if (days < 730) return `${Math.floor(days / 30)} months`;
+  return `${Math.floor(days / 365)} years`;
+}
+
+function domainRegistrationMessage(candidate, registeredAt, recentlyRegistered) {
+  if (!registeredAt) {
+    return `RDAP confirms ${candidate} is registered, but its creation date was unavailable. Registration is not a safety verdict.`;
+  }
+  const dated = formatAge(registeredAt);
+  return recentlyRegistered
+    ? `RDAP confirms ${candidate} was registered ${dated}. Under 30 days old: review carefully; age alone is not proof of abuse.`
+    : `RDAP confirms ${candidate} was registered ${dated}. Registration and age do not establish safety.`;
 }
 
 async function request(url) {
@@ -424,22 +554,26 @@ async function request(url) {
 }
 
 function printResults(results) {
-  const real = results.filter((item) => item.status === "real").length;
+  const exists = results.filter((item) => ["published", "registered", "new"].includes(item.status)).length;
   const phantom = results.filter((item) => item.status === "phantom").length;
   const unknown = results.filter((item) => item.status === "unknown").length;
   const packages = results.filter((item) => item.type === "package").length;
   const domains = results.filter((item) => item.type === "domain").length;
 
   console.log(`slopcheck: ${results.length} found (${packages} packages, ${domains} domains)`);
-  console.log(`${paint("green", `${real} real`)}  ${paint("red", `${phantom} phantom`)}  ${paint("yellow", `${unknown} unknown`)}`);
+  console.log(`${paint("cyan", `${exists} registered/published`)}  ${paint("red", `${phantom} not found`)}  ${paint("yellow", `${unknown} unknown`)}`);
   console.log("");
 
   for (const item of results) {
-    const label = item.status === "real"
-      ? paint("green", "REAL")
-      : item.status === "phantom"
-        ? paint("red", "PHANTOM - squattable")
-        : paint("yellow", "UNKNOWN");
+    const label = item.status === "published"
+      ? paint("cyan", "PUBLISHED - not vetted")
+      : item.status === "registered"
+        ? paint("cyan", "REGISTERED - not vetted")
+        : item.status === "new"
+          ? paint("yellow", "NEWLY REGISTERED")
+          : item.status === "phantom"
+            ? paint("red", "NOT FOUND")
+            : paint("yellow", "UNKNOWN");
     const kind = item.type === "package" ? `${item.ecosystem} package` : "domain";
     const name = item.type === "package" ? `${item.name} (${item.ecosystem})` : item.name;
     console.log(`${label.padEnd(COLORS ? label.length : 22)} ${paint(item.status === "phantom" ? "red" : "cyan", name)}`);
@@ -452,3 +586,14 @@ function paint(color, text) {
   if (!COLORS) return text;
   return `${colorCodes[color]}${text}${colorCodes.reset}`;
 }
+
+module.exports = {
+  ageInDays,
+  domainCandidates,
+  domainRegistrationMessage,
+  earliestPypiRelease,
+  humanAge,
+  rdapBaseUrl,
+  registrationDate,
+  safeJson
+};

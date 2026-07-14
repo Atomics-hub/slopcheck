@@ -238,8 +238,9 @@
       padding: 10px;
     }
 
-    .row.real {
-      border-color: rgba(53, 208, 122, 0.42);
+    .row.published,
+    .row.registered {
+      border-color: rgba(56, 189, 248, 0.42);
     }
 
     .row.phantom {
@@ -261,10 +262,11 @@
       font-weight: 900;
     }
 
-    .real .icon {
-      color: var(--green);
-      border-color: rgba(53, 208, 122, 0.45);
-      background: rgba(53, 208, 122, 0.09);
+    .published .icon,
+    .registered .icon {
+      color: var(--cyan);
+      border-color: rgba(56, 189, 248, 0.45);
+      background: rgba(56, 189, 248, 0.08);
     }
 
     .phantom .icon {
@@ -279,7 +281,8 @@
       background: rgba(56, 189, 248, 0.08);
     }
 
-    .unknown .icon {
+    .unknown .icon,
+    .new .icon {
       color: var(--amber);
       border-color: rgba(248, 193, 74, 0.5);
       background: rgba(248, 193, 74, 0.08);
@@ -316,9 +319,10 @@
       text-transform: uppercase;
     }
 
-    .real .badge {
-      color: var(--green);
-      border-color: rgba(53, 208, 122, 0.45);
+    .published .badge,
+    .registered .badge {
+      color: var(--cyan);
+      border-color: rgba(56, 189, 248, 0.45);
     }
 
     .phantom .badge {
@@ -326,7 +330,8 @@
       border-color: rgba(255, 77, 77, 0.55);
     }
 
-    .unknown .badge {
+    .unknown .badge,
+    .new .badge {
       color: var(--amber);
       border-color: rgba(248, 193, 74, 0.48);
     }
@@ -426,12 +431,12 @@
     <header>
       <div class="brand">
         <h1>slopcheck</h1>
-        <p class="tagline">does the package/domain your AI just recommended actually exist?</p>
+        <p class="tagline">does the package/domain your AI recommended exist — and how new is it?</p>
       </div>
       <div class="signal" aria-label="current result summary">
         <div class="metric"><strong id="heroTotal">0</strong><span>found</span></div>
-        <div class="metric"><strong id="heroReal">0</strong><span>real</span></div>
-        <div class="metric"><strong id="heroPhantom">0</strong><span>phantom</span></div>
+        <div class="metric"><strong id="heroExists">0</strong><span>exists</span></div>
+        <div class="metric"><strong id="heroMissing">0</strong><span>not found</span></div>
       </div>
     </header>
 
@@ -457,7 +462,7 @@
           <div class="summary-box"><b id="sumTotal">0</b><small>Total</small></div>
           <div class="summary-box"><b id="sumPackages">0</b><small>Packages</small></div>
           <div class="summary-box"><b id="sumDomains">0</b><small>Domains</small></div>
-          <div class="summary-box"><b id="sumPhantom">0</b><small>Phantom</small></div>
+          <div class="summary-box"><b id="sumReview">0</b><small>Review</small></div>
         </div>
         <div class="rows" id="rows">
           <div class="empty">Paste AI-generated output or load the demo.</div>
@@ -466,8 +471,8 @@
     </main>
 
     <div class="footer">
-      <span>Checks npm, PyPI, and Google DNS-over-HTTPS directly from this page.</span>
-      <span>Defensive existence checks only. Internet required.</span>
+      <span>Checks npm, PyPI, and authoritative RDAP registration data directly from this page.</span>
+      <span>Existence and age are risk signals, never a safety verdict. Internet required.</span>
     </div>
   </div>
 
@@ -508,12 +513,12 @@ https://postal-marketplace-secure.com/login`;
     const rows = document.getElementById("rows");
     const statusEl = document.getElementById("status");
     const heroTotal = document.getElementById("heroTotal");
-    const heroReal = document.getElementById("heroReal");
-    const heroPhantom = document.getElementById("heroPhantom");
+    const heroExists = document.getElementById("heroExists");
+    const heroMissing = document.getElementById("heroMissing");
     const sumTotal = document.getElementById("sumTotal");
     const sumPackages = document.getElementById("sumPackages");
     const sumDomains = document.getElementById("sumDomains");
-    const sumPhantom = document.getElementById("sumPhantom");
+    const sumReview = document.getElementById("sumReview");
 
     const NODE_BUILTINS = new Set([
       "assert", "async_hooks", "buffer", "child_process", "cluster", "console", "constants", "crypto",
@@ -849,41 +854,162 @@ https://postal-marketplace-secure.com/login`;
 
     async function checkNpm(item) {
       const res = await fetch(`https://registry.npmjs.org/${encodeURIComponent(item.name)}`, { cache: "no-store" });
-      if (res.status === 200) return { ...item, status: "real", why: "npm registry returned 200" };
+      if (res.status === 200) {
+        const data = await res.json();
+        const created = data && data.time && data.time.created;
+        return {
+          ...item,
+          status: "published",
+          why: created
+            ? `Published on npm ${formatAge(created)}. Registry presence and age do not establish safety.`
+            : "Published on npm. Registry presence does not establish safety."
+        };
+      }
       if (res.status === 404) return { ...item, status: "phantom", why: "npm registry returned 404; this package name does not exist there" };
       return { ...item, status: "unknown", why: `npm registry returned HTTP ${res.status}` };
     }
 
     async function checkPypi(item) {
       const res = await fetch(`https://pypi.org/pypi/${encodeURIComponent(item.name)}/json`, { cache: "no-store" });
-      if (res.status === 200) return { ...item, status: "real", why: "PyPI returned 200" };
+      if (res.status === 200) {
+        const data = await res.json();
+        const created = earliestPypiRelease(data);
+        return {
+          ...item,
+          status: "published",
+          why: created
+            ? `Published on PyPI ${formatAge(created)}. Registry presence and age do not establish safety.`
+            : "Published on PyPI. Registry presence does not establish safety."
+        };
+      }
       if (res.status === 404) return { ...item, status: "phantom", why: "PyPI returned 404; this package name does not exist there" };
       return { ...item, status: "unknown", why: `PyPI returned HTTP ${res.status}` };
     }
 
     async function checkDomain(item) {
-      const res = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(item.name)}&type=A`, { cache: "no-store" });
-      if (!res.ok) return { ...item, status: "unknown", why: `Google DNS returned HTTP ${res.status}` };
-      const data = await res.json();
-      const hasAnswer = Array.isArray(data.Answer) && data.Answer.length > 0;
-      if (hasAnswer) return { ...item, status: "real", why: "Google DNS-over-HTTPS returned an A answer" };
-      return { ...item, status: "phantom", why: "DNS A lookup returned NXDOMAIN or no Answer" };
+      const bootstrapRes = await fetch("https://data.iana.org/rdap/dns.json", { cache: "force-cache" });
+      if (!bootstrapRes.ok) {
+        return { ...item, status: "unknown", why: `IANA RDAP bootstrap returned HTTP ${bootstrapRes.status}` };
+      }
+
+      const baseUrl = rdapBaseUrl(await bootstrapRes.json(), item.name);
+      if (!baseUrl) {
+        return { ...item, status: "unknown", why: "No authoritative RDAP service was listed for this domain's TLD" };
+      }
+
+      let finalNotFound = false;
+      for (const candidate of domainCandidates(item.name)) {
+        const res = await fetch(`${baseUrl.replace(/\/$/, "")}/domain/${encodeURIComponent(candidate)}`, { cache: "no-store" });
+        if (res.status === 200) {
+          const data = await res.json();
+          const registeredAt = registrationDate(data);
+          const ageDays = ageInDays(registeredAt);
+          const recentlyRegistered = ageDays !== null && ageDays < 30;
+          return {
+            ...item,
+            status: recentlyRegistered ? "new" : "registered",
+            registeredDomain: candidate,
+            registeredAt,
+            ageDays,
+            why: domainRegistrationMessage(candidate, registeredAt, recentlyRegistered)
+          };
+        }
+        if (res.status === 400 || res.status === 404) {
+          finalNotFound = true;
+          continue;
+        }
+        return { ...item, status: "unknown", why: `RDAP returned HTTP ${res.status} for ${candidate}` };
+      }
+
+      return finalNotFound
+        ? { ...item, status: "phantom", why: "RDAP found no registered domain for this hostname; verify before visiting" }
+        : { ...item, status: "unknown", why: "RDAP could not determine registration" };
+    }
+
+    function earliestPypiRelease(data) {
+      if (!data || !data.releases || typeof data.releases !== "object") return null;
+      const dates = Object.values(data.releases)
+        .flat()
+        .map((file) => file && (file.upload_time_iso_8601 || file.upload_time))
+        .filter(Boolean)
+        .map((value) => new Date(value))
+        .filter((date) => Number.isFinite(date.getTime()))
+        .sort((a, b) => a - b);
+      return dates.length ? dates[0].toISOString() : null;
+    }
+
+    function rdapBaseUrl(bootstrap, domain) {
+      if (!bootstrap || !Array.isArray(bootstrap.services)) return null;
+      const tld = String(domain || "").toLowerCase().split(".").pop();
+      for (const service of bootstrap.services) {
+        const tlds = Array.isArray(service[0]) ? service[0].map((value) => String(value).toLowerCase()) : [];
+        const urls = Array.isArray(service[1]) ? service[1] : [];
+        if (tlds.includes(tld) && urls.length) return urls[0];
+      }
+      return null;
+    }
+
+    function domainCandidates(domain) {
+      const labels = String(domain || "").toLowerCase().split(".").filter(Boolean);
+      const candidates = [];
+      for (let index = 0; index <= labels.length - 2; index++) {
+        candidates.push(labels.slice(index).join("."));
+      }
+      return candidates;
+    }
+
+    function registrationDate(data) {
+      if (!data || !Array.isArray(data.events)) return null;
+      const event = data.events.find((entry) => entry && entry.eventAction === "registration" && entry.eventDate);
+      return event ? event.eventDate : null;
+    }
+
+    function ageInDays(value) {
+      if (!value) return null;
+      const then = new Date(value).getTime();
+      if (!Number.isFinite(then)) return null;
+      return Math.max(0, Math.floor((Date.now() - then) / 86400000));
+    }
+
+    function humanAge(days) {
+      if (days < 1) return "less than a day";
+      if (days < 60) return `${days} day${days === 1 ? "" : "s"}`;
+      if (days < 730) return `${Math.floor(days / 30)} months`;
+      return `${Math.floor(days / 365)} years`;
+    }
+
+    function formatAge(value) {
+      const ageDays = ageInDays(value);
+      const date = new Date(value);
+      if (ageDays === null || !Number.isFinite(date.getTime())) return "(first-publish date unavailable)";
+      return `${date.toISOString().slice(0, 10)} (${humanAge(ageDays)} ago)`;
+    }
+
+    function domainRegistrationMessage(candidate, registeredAt, recentlyRegistered) {
+      if (!registeredAt) {
+        return `RDAP confirms ${candidate} is registered, but its creation date was unavailable. Registration is not a safety verdict.`;
+      }
+      const dated = formatAge(registeredAt);
+      return recentlyRegistered
+        ? `RDAP confirms ${candidate} was registered ${dated}. Under 30 days old: review carefully; age alone is not proof of abuse.`
+        : `RDAP confirms ${candidate} was registered ${dated}. Registration and age do not establish safety.`;
     }
 
     function render(results) {
       const total = results.length;
-      const real = results.filter((item) => item.status === "real").length;
+      const exists = results.filter((item) => ["published", "registered", "new"].includes(item.status)).length;
       const phantom = results.filter((item) => item.status === "phantom").length;
+      const review = results.filter((item) => ["new", "phantom", "unknown"].includes(item.status)).length;
       const packages = results.filter((item) => item.type === "package").length;
       const domains = results.filter((item) => item.type === "domain").length;
 
       heroTotal.textContent = total;
-      heroReal.textContent = real;
-      heroPhantom.textContent = phantom;
+      heroExists.textContent = exists;
+      heroMissing.textContent = phantom;
       sumTotal.textContent = total;
       sumPackages.textContent = packages;
       sumDomains.textContent = domains;
-      sumPhantom.textContent = phantom;
+      sumReview.textContent = review;
 
       if (!total) {
         rows.innerHTML = '<div class="empty">Paste AI-generated output or load the demo.</div>';
@@ -895,14 +1021,18 @@ https://postal-marketplace-secure.com/login`;
 
     function renderRow(item) {
       const status = item.status || "checking";
-      const icon = status === "real" ? "✓" : status === "phantom" ? "!" : status === "unknown" ? "?" : "...";
-      const label = status === "real"
-        ? "REAL"
-        : status === "phantom"
-          ? "PHANTOM — squattable"
-          : status === "unknown"
-            ? "UNKNOWN"
-            : "CHECKING";
+      const icon = ["published", "registered"].includes(status) ? "i" : ["new", "phantom"].includes(status) ? "!" : status === "unknown" ? "?" : "...";
+      const label = status === "published"
+        ? "PUBLISHED — NOT VETTED"
+        : status === "registered"
+          ? "REGISTERED — NOT VETTED"
+          : status === "new"
+            ? "NEWLY REGISTERED"
+            : status === "phantom"
+              ? "NOT FOUND"
+              : status === "unknown"
+                ? "UNKNOWN"
+                : "CHECKING";
       const kind = item.type === "package" ? `${item.ecosystem} package` : "domain";
       return `
         <div class="row ${escapeHtml(status)}">
